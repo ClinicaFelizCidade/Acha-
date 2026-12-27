@@ -1,0 +1,32 @@
+[Unit]
+Description=Achaí - Clínica FelizCidade
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/achai
+DynamicUser=yes
+StateDirectory=achai
+StateDirectoryMode=0700
+UMask=0077
+EnvironmentFile=/etc/achai.env
+Environment=NODE_ENV=production
+Environment=ACHAI_DATA=/var/lib/achai
+Environment=PORT=3000
+ExecStartPre=/usr/bin/node deploy/guard.mjs
+ExecStart=/usr/bin/node server.mjs
+Restart=on-failure
+RestartSec=10
+PrivateTmp=true
+NoNewPrivileges=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
