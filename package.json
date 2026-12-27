@@ -1,0 +1,27 @@
+{
+  "name": "achai",
+  "version": "1.0.0",
+  "description": "",
+  "main": "server.mjs",
+  "scripts": {
+    "test": "node test.mjs",
+    "start": "node server.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "UNLICENSED",
+  "type": "commonjs",
+  "dependencies": {
+    "@turf/area": "^7.5.1",
+    "@turf/length": "^7.5.1",
+    "compression": "^1.8.2",
+    "express": "^5.3.0",
+    "leaflet": "^1.9.4",
+    "lucide": "^1.96.0",
+    "mammoth": "^1.13.1",
+    "multer": "^2.5.0",
+    "pdfjs-dist": "^6.5.438",
+    "socket.io": "^4.8.4"
+  },
+  "private": true
+}
