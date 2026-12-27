@@ -20,6 +20,7 @@ let example = "Esta matrícula tem prazo de dez dias.";
 idx.prepare("INSERT INTO sheets VALUES(1,?,1,'OCR',?,null)").run(key, example);
 idx.prepare("INSERT INTO terms VALUES(?)").run(example);
 idx.close();
+fs.writeFileSync(dir + "/visit.json", "[]");
 const server = spawn(process.execPath, ["server.mjs"], {
   env: { ...process.env, ACHAI_DATA: dir, PORT: "32451", PUBLIC_ORIGIN: "" },
 });
@@ -58,7 +59,32 @@ try {
   });
   await b("login", { password, code });
   await c("login", { password, code }, 401);
-  let item = { type: "Documento", area: "Social", title: "Teste", shared: [] };
+  await b("dev", null, 403);
+  await a("dev?source=.env", null, 403);
+  await b("management");
+  await a("management", null, 403);
+  await a("directives", { area: "Social", body: "teste" }, 403);
+  await b("directives", { area: "Jurídico", body: "teste" });
+  const visitFixture = {
+    project: "Teste",
+    body: { 1: "Teste", 26: "3", "12a": "Não", 60: "Equipe" },
+    state: "Rascunho",
+  };
+  const { id } = await a("visit", visitFixture);
+  assert.equal((await a("social")).n, 0);
+  await b("visit/" + id, null, 403);
+  await b("visit", { ...visitFixture, id, rev: 1 }, 409);
+  await a("visit", { ...visitFixture, id, rev: 1, state: "Concluída" });
+  await a("visit", { ...visitFixture, id, rev: 1 }, 409);
+  assert.equal((await a("social")).members, 3);
+  assert.equal((await b("social")).n, 0);
+  let item = {
+    type: "Documento",
+    area: "Social",
+    project: "Caso",
+    title: "Teste",
+    shared: [],
+  };
   let save = (api, x, status, file) => {
     let f = new FormData();
     f.set("payload", JSON.stringify(x));
@@ -68,6 +94,8 @@ try {
   await save(a, item, 200, true);
   assert.equal((await b("list")).items.length, 0);
   await b("file/1", null, 403);
+  await b("case", { project: "Caso" }, 404);
+  await b("preview/1", null, 403);
   for (
     let i = 0;
     i < 30 && !(await a("text", { term: "juridico" })).length;
@@ -87,6 +115,8 @@ try {
   assert.equal((await b("list")).history.length, 0);
   await save(a, { ...x, rev: 2, shared: [] });
   await b("file/1", null, 403);
+  await b("case", { project: "Caso" }, 404);
+  await b("preview/1", null, 403);
   assert.equal((await b("list")).items.length, 0);
   assert.equal((await a("versions/1")).length, 2);
   const entry = {

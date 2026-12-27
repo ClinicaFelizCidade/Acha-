@@ -1,3 +1,4 @@
+import { cases } from "./cases.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -139,6 +140,7 @@ export function research({ app, sql, db, dir, access }) {
     const doc = key(b.url);
     if (docs.has(doc)) return { id: x.id, doc, n: docs.get(doc).n };
   }
+  cases({ app, c, sql, identify, audit });
   function scope(u, ids) {
     let visible = sql(
       "SELECT * FROM items WHERE owner=? OR id IN (SELECT item FROM grants WHERE uid=?)",

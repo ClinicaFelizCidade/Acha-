@@ -1,14 +1,26 @@
 # Achaí · Clínica FelizCidade / UFAM
 
-Piloto interno 0.2 · 27/12/2026. Use uma instalação única para colaborar. Instalações independentes criam bancos diferentes. A versão Git começa vazia. O pacote particular do responsável contém também o catálogo inicial autorizado. Não envie esse pacote pelo grupo.
+Piloto interno 0.3 · 27/12/2026. Use uma instalação única para colaborar. Instalações independentes criam bancos diferentes. A versão Git começa vazia. O pacote particular do responsável contém também o catálogo inicial autorizado. Não envie esse pacote pelo grupo.
 
-## O que mudou no piloto 0.2
+## Comece pela versão 0.3
 
-A assinatura Colheita e a família Achaí Sans vêm do kit da marca. A Clínica usa o avatar Linho. A paleta tem substituições Display P3 para equipamentos compatíveis, com cores sRGB para os demais. O movimento é opcional conforme a preferência do sistema. Em Equipe, abra um avatar para experimentar as quatro expressões. A sala transmite reações por alguns segundos para as pessoas conectadas. As imagens são ilustrações estáticas.
+Instale Node.js 24 e extraia o ZIP privado em uma pasta protegida. Para uma instalação nova no Windows, abra Iniciar.cmd. Em Linux e macOS, rode `npm ci --omit=dev` e depois `npm start`. No próprio computador abra http://127.0.0.1:3000. A primeira instalação baixa dependências. A conta inicial pertence ao responsável técnico. As demais entram por convite individual. O Git contém o código, sem os materiais privados.
 
-### Atualização da versão anterior
+**Se já usa a 0.2** pare o serviço, faça um backup completo e extraia a 0.3 em outra pasta. Preserve o diretório data antigo inteiro, inclusive anexos. Acrescente a ele os novos visit.json, labels.json e layers do pacote privado. Mantenha drive.json e corpus.sqlite da mesma importação. Não sobreponha bancos em uso. Transfira as configurações de ambiente e faça nova instalação das dependências com `npm ci`. Confira os registros e as permissões antes de liberar a equipe. Em caso de falha volte ao backup completo.
 
-Pare o servidor antigo e copie a pasta data inteira para um backup protegido. Extraia a nova versão em outra pasta, copie para ela o diretório data do sistema antigo e acrescente o novo corpus.sqlite. Preserve achai.sqlite, o catálogo e todos os anexos antigos. Rode npm ci e npm start. O índice acompanha URLs do catálogo original, então confira os totais da página inicial. Para reverter, volte à cópia completa da versão anterior. Nunca substitua o banco em uso.
+### Roteiro de uso e validação
+
+1. No Jurídico escolha um caso e clique em Analisar caso. A triagem lê as páginas disponíveis ao usuário ligadas ao mesmo nome de projeto. Casos homônimos exigem uma referência única. Confira a cobertura, principalmente páginas sem texto. Os trechos de contexto e pendências são amostras. Cada menção exibe a primeira ocorrência e sua contagem. Abra a página para conferir a fonte e crie demandas para as áreas após revisão.
+2. Pesquise por exemplo 13.465/2017 no Jurídico. Há quatro verificações temáticas em cases.mjs, com links para o Planalto. Outras leis e decretos podem ser identificados pelo padrão textual e pesquisados no LexML. Não há cópia de legislação nem consulta automática à OAB. Data, competência, vigência e enquadramento requerem revisão jurídica. A busca por artigo filtra as quatro referências e não vincula artigos a outras citações.
+3. Em Social, inicie uma visita, identifique o processo e salve antes de sair. O instrumento privado possui 60 perguntas. Finalizar exige referência, processo e entrevistador. Outras respostas podem ficar em branco. Os indicadores usam apenas suas fichas concluídas. Uma ficha por família evita dupla contagem. Rascunhos precisam de conexão com o servidor.
+4. Em Cartografia abra o mapa para sobrepor GeoJSON, KML, KMZ ou ZIP com SHP, DBF e PRJ. Use apenas arquivos conhecidos. Totais esféricos incluem sobreposições e perímetros internos. A mesa é temporária. Exporte o GeoJSON antes de fechar. O mapa de fundo externo e o envio do centro ao Earth dependem de ação explícita. O acesso às camadas do catálogo privado é exclusivo do importador.
+5. Em Territorial compare os registros relacionados. Em Mídias e TI confira as métricas manuais. Acervo ordena as pastas e mantém o original dos títulos sugeridos. A prévia de anexos inclui PDFs, textos e imagens compatíveis. Os links externos respeitam o aplicativo de origem.
+6. Em Preferências troque seu nome de exibição e a foto visível à equipe. A identidade de acesso e as permissões continuam associadas à conta. Coordenação acompanha contagens de demandas e publica orientações visíveis à equipe. Não use orientações para dados de casos.
+7. Desenvolvimento fica reservado à primeira conta. Edite uma cópia do módulo, selecione um trecho para revisão opcional por IA e baixe a edição. Compare com a versão original, execute testes e revise no GitHub antes de instalar. Nenhum retorno de modelo é executado. A revisão de caso também exige conferir o texto e confirmar o envio. Não envie dados restritos. As conclusões do modelo podem conter erros.
+
+### Interface e leitura
+
+A assinatura Colheita e a família Achaí Sans vêm do kit da marca. A Clínica usa o avatar Linho. A paleta tem substituições Display P3 para equipamentos compatíveis, com cores sRGB para os demais. O movimento é opcional conforme a preferência do sistema. Em Equipe, abra um avatar para experimentar as quatro expressões. A sala transmite reações por alguns segundos para as pessoas conectadas. Os retratos usam poses ilustradas com piscadas e movimento em perspectiva.
 
 ### Investigação com referências
 
@@ -61,7 +73,7 @@ WebRTC usa conexão direta por padrão. ICE_SERVERS aceita uma lista JSON de ser
 
 ## Assistente
 
-Sem chaves há uma busca local por termos ou demandas. Para habilitar provedores configure no servidor OPENAI_KEY, ANTHROPIC_KEY, GEMINI_KEY ou XAI_KEY. Para serviço compatível próprio, configure LOCAL_URL com o endpoint completo de chat completions e LOCAL_KEY. Reinicie, selecione o provedor e informe o identificador do modelo disponível na conta. A consulta é manual, limitada a 12 mil caracteres, sem envio automático do acervo. As credenciais são compartilhadas pelo servidor. Controle gastos antes de habilitar. Não use conteúdo restrito. Manus é um atalho. O modelo de busca é treinado apenas com o acervo autorizado. O histórico não é usado no treino.
+Sem chaves há uma busca local por termos ou demandas. Para habilitar provedores configure no servidor OPENAI_KEY, ANTHROPIC_KEY, GEMINI_KEY ou XAI_KEY. Para serviço compatível próprio, configure LOCAL_URL com o endpoint completo de chat completions e LOCAL_KEY. Reinicie, selecione o provedor e informe o identificador do modelo disponível na conta. A consulta é manual, limitada a 12 mil caracteres, sem envio automático do acervo. As credenciais são compartilhadas pelo servidor. Controle gastos antes de habilitar. Não use conteúdo restrito. MANUS_KEY habilita criação de tarefas com o perfil informado no campo de modelo. MUSE_COMPAT_URL e MUSE_KEY exigem um adaptador compatível com chat completions. Não há cliente nativo do Muse. Use somente endpoints confiáveis. O modelo de busca é treinado apenas com o acervo autorizado. O histórico não é usado no treino.
 
 ## Operação responsável
 

@@ -1,3 +1,4 @@
+import { install } from "./desk.js";
 const $ = (s) => document.querySelector(s),
   root = $("#root"),
   modal = $("dialog"),
@@ -93,8 +94,59 @@ let me,
   focusId;
 const icon = (n) => '<i data-lucide="' + n + '"></i>',
   paint = () => lucide.createIcons(),
-  av = (f, z = 38, emotion = "team") =>
-    `<span class="face pose-${emotion}" style="width:${z}px;height:${z}px;background-position:${((f % 4) * 100) / 3}% ${(Math.floor(f / 4) * 100) / 3}%"></span>`;
+  av = (f, z = 38, emotion = "team") => {
+    let u = people?.find((x) => x.face === f);
+    if (u?.hasPhoto && emotion === "team")
+      return `<img src="/api/photo/${u.id}" class="portraitPhoto" width="${z}" height="${z}" alt="">`;
+    return `<span class="face pose-${emotion}" style="--delay:${-(f * 0.713 + 0.2)}s;width:${z}px;height:${z}px;background-position:${((f % 4) * 100) / 3}% ${(Math.floor(f / 4) * 100) / 3}%"></span>`;
+  };
+let desk;
+const displayName = () =>
+  people.find((p) => p.id === me.id)?.display || me.name;
+function spin() {
+  for (let el of document.querySelectorAll(".seed")) {
+    el.classList.remove("spin");
+    void el.offsetWidth;
+    el.classList.add("spin");
+  }
+}
+async function profile(form) {
+  let data = new FormData();
+  data.set("display", form.display.value);
+  if (form.clear.checked) data.set("clear", "yes");
+  let f = form.photo.files[0];
+  if (f) {
+    if (
+      f.size > 10000000 ||
+      !["image/jpeg", "image/png", "image/webp"].includes(f.type)
+    )
+      throw Error("Escolha uma imagem JPG, PNG ou WebP de até 10 MB.");
+    let img = await createImageBitmap(f),
+      canvas = document.createElement("canvas"),
+      n = Math.min(img.width, img.height);
+    canvas.width = canvas.height = 256;
+    canvas
+      .getContext("2d")
+      .drawImage(
+        img,
+        (img.width - n) / 2,
+        (img.height - n) / 2,
+        n,
+        n,
+        0,
+        0,
+        256,
+        256,
+      );
+    img.close();
+    data.set(
+      "photo",
+      await new Promise((res) => canvas.toBlob(res, "image/png")),
+      "profile.png",
+    );
+  }
+  await api("profile", data);
+}
 const btn = (a, l, i = "", c = "") =>
     `<button type="button" data-a="${esc(a)}" class="${c}" title="${esc(l)}">${i ? icon(i) : ""}<span>${esc(l)}</span></button>`,
   link = (u, l) =>
@@ -415,10 +467,49 @@ async function init() {
   prefs = JSON.parse(me.prefs);
   document.body.className = prefs.theme === "Escuro" ? "dark" : "";
   await load();
+  desk = install({
+    $,
+    api,
+    esc,
+    show,
+    paint,
+    btn,
+    icon,
+    link,
+    options,
+    edit,
+    detail,
+    list,
+    toast,
+    modal,
+    readPage,
+    find,
+    areas,
+    profile,
+    go,
+    metrics,
+    get items() {
+      return items;
+    },
+    get me() {
+      return me;
+    },
+    get page() {
+      return page;
+    },
+    get q() {
+      return q;
+    },
+    get providers() {
+      return providers;
+    },
+  });
+  await desk.refresh();
   socket = io({ transports: ["websocket"] });
   socket.on("connect", () => {
     if (!$("#content")) location.reload();
   });
+  socket.on("directives", desk.refresh);
   socket.on("changed", async () => {
     await load();
     if (modal.open && (modal.classList.contains("reader") || $("#output")))
@@ -442,7 +533,10 @@ async function init() {
   if (id && find(id)) detail(find(id));
 }
 const find = (id) => items.find((x) => x.id == id),
-  person = (id) => people.find((p) => p.id == id)?.name || "Equipe";
+  person = (id) =>
+    people.find((p) => p.id == id)?.display ||
+    people.find((p) => p.id == id)?.name ||
+    "Equipe";
 function go(p) {
   page = p;
   q = filter = type = project = "";
@@ -452,18 +546,19 @@ function go(p) {
 }
 const nav = (p, i) => btn("go:" + p, p, i, page === p ? "active" : "");
 const search = () =>
-  `<form id="search">${icon("search")}<input id="query" autocomplete="off" value="${esc(q)}" aria-label="Buscar" placeholder="${innerWidth < 680 ? "Buscar no Achaí…" : areas.includes(page) ? "Buscar em " + page : "Buscar processos, documentos e pessoas…"}"><kbd>Ctrl K</kbd><button aria-label="Pesquisar">${icon("arrow-right")}</button></form>`;
+  `<form id="search"><span class="leaf" aria-hidden="true"></span>${icon("search")}<input id="query" autocomplete="off" value="${esc(q)}" aria-label="Buscar" placeholder="${areas.includes(page) ? "Buscar em " + page : "Buscar processos, documentos e pessoas…"}"><kbd>Ctrl K</kbd><button aria-label="Pesquisar">${icon("arrow-right")}</button></form>`;
 function render() {
   let home = page === "Início",
     idx = areas.indexOf(page);
-  root.innerHTML = `<aside><img class="brand" src="${prefs.theme === "Escuro" ? "inversa.svg" : "logo.svg"}" alt="Achaí">${nav("Início", "house") + nav("Busca", "search") + nav("Favoritos", "star") + nav("Compartilhados", "users-round") + nav("Reuniões", "video") + nav("Demandas", "circle-check-big")}<small>Áreas</small>${areas
+  root.dataset.area = String(idx);
+  root.innerHTML = `<aside><button class="brand" data-a="spin" aria-label="Animar Achaí"><svg xmlns="http://www.w3.org/2000/svg" class="wordmark" viewBox="0 0 513 132" role="img" aria-label="Achaí" ><g transform="translate(0 1) scale(1.3)"><g class="seed"><path fill="currentColor" fill-rule="evenodd" d="M17.1985 53.5176A29.3 29.3 0 0 1 52.2283 6.7078A27 27 0 0 0 92.0141 42.6894A29.5 29.5 0 0 1 46.4458 79.7632A22.5 22.5 0 1 1 17.1985 53.5176Z"/><circle cx="74.2" cy="22.4" r="17.8" fill="currentColor"/></g></g><g transform="translate(156 15)"><g transform="translate(0 0)" id="letra-1"><path fill="currentColor" fill-rule="evenodd" d="M0 100L30.9 13.6Q35 2 46.6 2H55L91 100H69.4L62.9 80.3H27.7L21.3 100Z M33.5 62.9H57.1L45.3 27Z"/></g><g transform="translate(90 0)" id="letra-2"><path fill="currentColor" fill-rule="evenodd" d="M71.6 49.7L52.8 54.1C50.8 46.8 45.3 42.7 37.8 42.7C27.3 42.7 20.8 50.8 20.8 63.8C20.8 76.7 27.3 84.9 37.8 84.9C45.7 84.9 51 80.6 53.1 72.8L71.9 77C68.5 92.3 55.6 101.7 37.7 101.7C15.9 101.7 1.1 86.2 1.1 63.8C1.1 41.4 16.4 25.9 37.7 25.9C55.3 25.9 67.9 35 71.6 49.7Z"/></g><g transform="translate(170 0)" id="letra-3"><path fill="currentColor" fill-rule="evenodd" d="M0 100V1H19.4V36.4C24 29.6 31.2 25.9 40.7 25.9C57.1 25.9 66.6 36.4 66.6 54.8V100H47.2V58.9C47.2 48.4 42.6 43 34.4 43C25.5 43 19.4 49.7 19.4 60.1V100Z"/></g><g transform="translate(244 0)" id="letra-4"><path fill="currentColor" fill-rule="evenodd" d="M3 48.3C5.4 34.8 17.7 25.9 35.8 25.9C56.2 25.9 66.8 35.7 66.8 54.9V100H48.5V91.9C43.4 98.3 35.8 101.7 25.8 101.7C10.6 101.7 0.9 93.2 0.9 80.2C0.9 66.2 10 59.6 27.8 56.9L47.8 53.9V52.5C47.8 44.9 43.6 40.9 35 40.9C27.5 40.9 22.7 44.4 21 50.9Z M47.8 66.1L32.1 68.8C23.6 70.2 20.4 73.1 20.4 78.3C20.4 83.6 24.6 86.9 31.4 86.9C41.1 86.9 47.8 80.6 47.8 71.8Z"/></g><g transform="translate(324 0)" id="letra-5"><path fill="currentColor" fill-rule="evenodd" d="M0 27.6H19.4V100H0Z M-0.8 18L11.2 1H32.1L16.9 18Z"/></g></g></svg></button>${nav("Início", "house") + nav("Busca", "search") + nav("Favoritos", "star") + nav("Compartilhados", "users-round") + nav("Reuniões", "video") + nav("Demandas", "circle-check-big")}<small>Áreas</small>${areas
     .slice(0, 5)
     .map((p, i) => nav(p, icons[i]))
     .join(
       "",
-    )}<div class="spacer"></div>${nav("Equipe", "contact-round") + btn("settings", "Preferências", "settings-2")}<button class="profile" data-a="settings">${av(me.face)}<div>${esc(me.name)}<sub>${esc(me.role)}</sub></div>${icon("chevrons-up-down")}</button></aside><main><header><div class="flex">${btn("menu", "Menu", "menu", "only mobile")}<img class="seal" src="clinica.webp" alt="">Clínica FelizCidade ${icon("chevron-right")}<b>${page}</b></div><div class="flex">${btn("agent", "Assistente", "sparkles", "soft") + btn("new", "Novo", "plus", "primary")}</div></header><article>${
+    )}<div class="spacer"></div>${btn("allfolders", "Acervo", "folder")}${me.role.startsWith("Coordenação") ? btn("admin", "Coordenação", "sliders-horizontal") : ""}${me.id === 1 ? btn("dev", "Desenvolvimento", "code-xml") : ""}${nav("Equipe", "contact-round") + btn("settings", "Preferências", "settings-2")}<button class="profile" data-a="settings">${av(me.face)}<div>${esc(displayName())}<sub>${esc(me.role)}</sub></div>${icon("chevrons-up-down")}</button></aside><main><header><div class="flex">${btn("menu", "Menu", "menu", "only mobile")}<img class="seal" src="clinica.webp" alt="">Clínica FelizCidade ${icon("chevron-right")}<b>${page}</b></div><div class="flex">${btn("agent", "Assistente", "sparkles", "soft") + btn("new", "Novo", "plus", "primary")}</div></header><article>${
     home
-      ? `<section class="hero"><h1>Olá, ${esc(me.name.split(" ")[0])}!</h1>${search()}</section><header><h2>Áreas de trabalho</h2></header><div class="tiles">${areas
+      ? `<section class="hero"><h1>Olá, ${esc(displayName().split(" ")[0])}!</h1>${search()}</section><header><h2>Áreas de trabalho</h2></header><div class="tiles">${areas
           .slice(0, 5)
           .map(
             (p, i) =>
@@ -471,11 +566,20 @@ function render() {
           )
           .join("")}</div>`
       : `<header><h1>${page}</h1><div class="flex">${page === "Equipe" ? (me.id === 1 || me.role.startsWith("Coordenação") ? btn("invite", "Convidar", "user-plus", "primary") : "") : page === "Reuniões" ? btn("new:Reunião", "Criar reunião", "video", "primary") : idx >= 0 ? btn("new:" + ["Documento", "Mapa", "Visita", "Gleba", "Publicação"][idx], ["Registrar peça", "Medir área", "Registrar visita", "Cadastrar gleba", "Registrar publicação"][idx], "plus", "primary") : ""}</div></header>${page === "Equipe" ? "" : search()}`
-  }<div id="content"></div></article></main>`;
+  }<div id="desk"></div><div id="content"></div></article></main>`;
+  const mini = document.createElement("button");
+  mini.className = "miniMark";
+  mini.dataset.a = "spin";
+  mini.setAttribute("aria-label", "Animar Achaí");
+  const glyph = $(".wordmark").cloneNode(true);
+  glyph.setAttribute("viewBox", "0 0 132 132");
+  mini.append(glyph);
+  $("main > header .flex").insertBefore(mini, $(".seal"));
   if ($("#search"))
     $("#search").onsubmit = async (e) => {
       e.preventDefault();
       q = $("#query").value.trim();
+      spin();
       if (home) page = "Busca";
       if (q) {
         await api("history", { term: q });
@@ -486,8 +590,15 @@ function render() {
       }
       limit = 30;
       render();
+      spin();
+      if (
+        page === "Jurídico" &&
+        /^(?:lei|decreto|art\.|\d{1,3}\.\d{3}|\d{3,6}(?:\/\d{2,4})?$)/i.test(q)
+      )
+        await desk.report(true, q);
     };
   content();
+  desk.draw();
   if (home) {
     let el = document.createElement("div");
     el.className = "coverage";
@@ -505,7 +616,7 @@ function render() {
 }
 function row(x) {
   let i = areas.indexOf(x.area);
-  return `<div class="row"><button data-a="open:${x.id}"><em class="t${i}">${icon(typeIcons[types.indexOf(x.type)] || "file")}</em><div><b>${esc(x.title)}</b><sub>${esc([x.project, x.area, x.type === "Demanda" ? x.status : x.type].filter(Boolean).join(" · "))}</sub></div></button><time>${esc((x.when || x.date || "").slice(0, 10).split("-").reverse().join("/"))}</time>${btn("star:" + x.id, "Favorito", "star", stars.includes(x.id) ? "only gold" : "only")}</div>`;
+  return `<div class="row"><button data-a="open:${x.id}"><em class="t${i}">${icon(typeIcons[types.indexOf(x.type)] || "file")}</em><div><b>${esc(desk.display(x))}</b><sub>${esc([x.project, x.area, x.type === "Demanda" ? x.status : x.type].filter(Boolean).join(" · "))}</sub></div></button><time>${esc((x.when || x.date || "").slice(0, 10).split("-").reverse().join("/"))}</time>${btn("star:" + x.id, "Favorito", "star", stars.includes(x.id) ? "only gold" : "only")}</div>`;
 }
 const list = (a) =>
   a.map(row).join("") ||
@@ -530,7 +641,7 @@ function content() {
       names
         .map(
           (n, i) =>
-            `<div><button data-a="mood:${i}" title="Expressões de ${n}">${av(i, 84)}</button><h3>${n}</h3><sub>${roles[i]}</sub><p>${people.some((p) => p.face === i) ? "Conta ativa" : "Sem acesso"}</p></div>`,
+            `<div><button data-a="mood:${i}" title="Expressões de ${n}">${av(i, 84)}</button><h3>${esc(people.find((p) => p.face === i)?.display || n)}</h3><sub>${roles[i]}</sub><p>${people.some((p) => p.face === i) ? "Conta ativa" : "Sem acesso"}</p></div>`,
         )
         .join("") +
       "</div>";
@@ -574,6 +685,7 @@ function content() {
             norm(
               [
                 x.title,
+                x.alias?.label,
                 x.area,
                 x.notes,
                 x.project,
@@ -601,7 +713,7 @@ function content() {
           btn("forget", "Apagar histórico", "trash-2", "only") +
           "</div>"
         : ""
-    }${page === "Mídias e TI" ? links(["Canva", "Adobe", "Instagram"]) + metrics(results) : ""}${page === "Reuniões" ? links(["Meet", "Apresentações"]) : ""}<label class="flex"><input id="exact" type="checkbox" ${exact ? "checked" : ""}>Frase exata nos documentos</label><div id="matches"></div><h3>${results.length} registros</h3>${list(results.slice(0, limit))}${results.length > limit ? btn("more", "Carregar mais", "plus", "soft") : ""}`;
+    }${page === "Mídias e TI" ? links(["Canva", "Adobe", "Instagram"]) + metrics(results) : ""}${page === "Reuniões" ? links(["Meet", "Apresentações"]) : ""}<label class="flex"><input id="exact" type="checkbox" ${exact ? "checked" : ""}>Frase exata nos documentos</label><div id="matches"></div><h3>${results.length} ${results.length === 1 ? "registro" : "registros"}</h3>${list(results.slice(0, limit))}${results.length > limit ? btn("more", "Carregar mais", "plus", "soft") : ""}`;
     if (q) {
       let m = $("#matches"),
         allowed = new Set(
@@ -764,8 +876,8 @@ function edit(x = {}) {
 function detail(x) {
   let mine = x.owner === me.id;
   show(
-    x.title,
-    `<p>${esc([x.area, x.type, "v" + x.rev, person(x.owner), mine ? (x.shared.length ? "Com " + x.shared.map(person).join(", ") : "Privado") : "Recebido"].join(" · "))}</p><div class="flex wrap">${mine ? btn("edit:" + x.id, "Editar e compartilhar", "share-2", "primary") : ""}${x.type === "Reunião" ? btn("room:" + x.id, "Entrar na sala", "video", "primary") + btn("copy:" + x.id, "Copiar link", "link") : ""}${x.url ? link(x.url, "Abrir fonte") : ""}${x.filename ? link("/api/file/" + x.id, "Baixar arquivo") : ""}${mine && x.rev > 1 ? btn("versions:" + x.id, "Versões", "history") : ""}${btn("pass:" + x.id, "Criar demanda", "send")}</div>${description(x)}${x.geo ? '<div id="map"></div>' : ""}`,
+    desk.display(x),
+    `${x.alias ? "<p>Assunto sugerido · página " + x.alias.page + "<br>Original · " + esc(x.title) + "</p>" : ""}${x.filename && /\.(pdf|png|jpg|jpeg|webp|txt)$/i.test(x.filename) ? btn("previewFile:" + x.id, "Visualizar anexo", "eye", "soft") : ""}${/\.geojson$/i.test(x.title) && me.id === 1 && x.owner === 1 ? btn("atlas:" + x.id, "Abrir camada", "map", "primary") : ""}<p>${esc([x.area, x.type, "v" + x.rev, person(x.owner), mine ? (x.shared.length ? "Com " + x.shared.map(person).join(", ") : "Privado") : "Recebido"].join(" · "))}</p><div class="flex wrap">${mine ? btn("edit:" + x.id, "Editar e compartilhar", "share-2", "primary") : ""}${x.type === "Reunião" ? btn("room:" + x.id, "Entrar na sala", "video", "primary") + btn("copy:" + x.id, "Copiar link", "link") : ""}${x.url ? link(x.url, "Abrir fonte") : ""}${x.filename ? link("/api/file/" + x.id, "Baixar arquivo") : ""}${mine && x.rev > 1 ? btn("versions:" + x.id, "Versões", "history") : ""}${btn("pass:" + x.id, "Criar demanda", "send")}</div>${description(x)}${x.geo ? '<div id="map"></div>' : ""}`,
     true,
   );
   if (
@@ -1123,7 +1235,28 @@ document.addEventListener("click", async (e) => {
   }
   let [a, v] = b.dataset.a.split(":"),
     x = find(v);
+  if (
+    [
+      "law",
+      "report",
+      "atlas",
+      "visits",
+      "visit",
+      "land",
+      "media",
+      "admin",
+      "dev",
+      "folders",
+      "allfolders",
+      "previewFile",
+      "print",
+    ].includes(a)
+  )
+    return desk.action(a, v);
   switch (a) {
+    case "spin":
+      spin();
+      break;
     case "mark": {
       let { id, p } = readingPage;
       let saved = await api("mark", { id, p, rev: find(id).rev });
@@ -1191,6 +1324,8 @@ document.addEventListener("click", async (e) => {
       go(page);
       break;
     case "new":
+      if (v === "Visita" || (!v && page === "Social"))
+        return desk.action("visit");
       edit({
         type:
           v ||
@@ -1290,11 +1425,17 @@ document.addEventListener("click", async (e) => {
     case "settings":
       show(
         "Preferências",
-        `${av(me.face, 74)}<h3>${esc(me.name)}</h3><p>${esc(me.role)}</p><form><label>Aparência${select("theme", ["Claro", "Escuro"], prefs.theme)}</label>${input("agent", "Nome do assistente", prefs.agent || "Achaí")}<label class="flex"><input type="checkbox" name="learn" ${prefs.learn ? "checked" : ""}>Priorizar títulos com termos do meu histórico</label><button class="primary">Salvar</button></form>${links(["Drive", "Docs", "Agenda"])}${me.factor ? "<p>Verificação em duas etapas ativa.</p>" : btn("factor", "Ativar segundo fator", "shield-check", "soft")}${btn("out", "Encerrar todas as minhas sessões", "log-out")}`,
+        `${av(me.face, 74)}<h3>${esc(me.name)}</h3><p>${esc(me.role)}</p><form>${input("display", "Nome de exibição", displayName())}<label>Foto visível à equipe<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label><label class="flex"><input type="checkbox" name="clear">Remover foto e voltar ao avatar</label><label>Aparência${select("theme", ["Claro", "Escuro"], prefs.theme)}</label>${input("agent", "Nome do assistente", prefs.agent || "Achaí")}<label class="flex"><input type="checkbox" name="learn" ${prefs.learn ? "checked" : ""}>Priorizar títulos com termos do meu histórico</label><button class="primary">Salvar</button></form>${links(["Drive", "Docs", "Agenda"])}${me.factor ? "<p>Verificação em duas etapas ativa.</p>" : btn("factor", "Ativar segundo fator", "shield-check", "soft")}${btn("out", "Encerrar todas as minhas sessões", "log-out")}`,
       );
       $("dialog form").onsubmit = async (e) => {
         e.preventDefault();
-        await api("prefs", Object.fromEntries(new FormData(e.target)));
+        await profile(e.target);
+        let f = e.target.elements;
+        await api("prefs", {
+          theme: f.theme.value,
+          agent: f.agent.value,
+          learn: f.learn.checked,
+        });
         location.reload();
       };
       break;
@@ -1338,6 +1479,12 @@ document.addEventListener("click", async (e) => {
           }
         } else {
           let t = norm(d.prompt);
+          if (/leis|lei |fundamento|analis.*caso/.test(t))
+            return desk.report(
+              /lei|fundamento/.test(t),
+              t.match(/lei\s*(?:n[º°o.]?\.?\s*)?(\d[.\d]*(?:\/\d{4})?)/)?.[1] ||
+                "",
+            );
           if (!/^demandas?$/.test(t.trim())) {
             o.textContent = "Buscando evidências…";
             let h = await api("text", { term: d.prompt });
@@ -1388,11 +1535,8 @@ document.addEventListener("keydown", (e) => {
 window.addEventListener("resize", () => {
   let input = $("#query");
   if (input)
-    input.placeholder =
-      innerWidth < 680
-        ? "Buscar no Achaí…"
-        : areas.includes(page)
-          ? "Buscar em " + page
-          : "Buscar processos, documentos e pessoas…";
+    input.placeholder = areas.includes(page)
+      ? "Buscar em " + page
+      : "Buscar processos, documentos e pessoas…";
 });
 init();

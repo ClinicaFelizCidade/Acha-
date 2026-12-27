@@ -1,3 +1,4 @@
+import { workspace } from "./workspace.mjs";
 import { factor } from "./factor.mjs";
 import compression from "compression";
 import { research } from "./research.mjs";
@@ -60,7 +61,7 @@ app.disable("x-powered-by");
 app.use((r, s, next) => {
   s.set({
     "Content-Security-Policy":
-      "default-src 'self'; frame-ancestors 'none'; object-src 'none'; img-src 'self' data: blob: https://tile.openstreetmap.org; style-src 'self' 'unsafe-inline'; media-src 'self' blob:",
+      "default-src 'self'; frame-ancestors 'none'; object-src 'none'; frame-src 'self' blob:; img-src 'self' data: blob: https://tile.openstreetmap.org; style-src 'self' 'unsafe-inline'; media-src 'self' blob:",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
   });
@@ -78,7 +79,15 @@ app.use((r, s, next) => {
   next();
 });
 app.use((r, s, next) => {
-  if (/^\/(team|think|wow|laugh)\.webp$/i.test(r.path) && !user(r))
+  if (
+    !/^\/(?:|index\.html|app\.js|desk\.js|style\.css|logo\.svg|inversa\.svg|clinica\.webp|rio\.webp|Achai[\w-]+\.woff2)$/i.test(
+      r.path,
+    ) &&
+    !r.path.startsWith("/api/") &&
+    !r.path.startsWith("/leaf/") &&
+    r.path !== "/icons.js" &&
+    !user(r)
+  )
     return s.sendStatus(401);
   if (/\.webp$/i.test(r.path)) s.set("Cache-Control", "private, no-cache");
   next();
@@ -102,6 +111,8 @@ const providers = {
     "GEMINI_KEY",
   ],
   Claude: ["https://api.anthropic.com/v1/messages", "ANTHROPIC_KEY"],
+  Manus: ["https://api.manus.ai/v1/tasks", "MANUS_KEY"],
+  Muse: [process.env.MUSE_COMPAT_URL, "MUSE_KEY"],
   Local: [process.env.LOCAL_URL, "LOCAL_KEY"],
 };
 const second = factor({ app, sql, db, hash, token, io });
@@ -272,9 +283,16 @@ const grants = (id) =>
   sql("SELECT uid FROM grants WHERE item=?")
     .all(id)
     .map((a) => a.uid);
+const aliases = fs.existsSync(dir + "/labels.json")
+  ? JSON.parse(fs.readFileSync(dir + "/labels.json"))
+  : {};
 function data(x, u) {
   let b = JSON.parse(x.body);
   delete b.file;
+  delete b.alias;
+  if (b.url && x.owner === 1 && u.id === 1 && b.type === "Drive")
+    b.alias = aliases[hash(b.url)];
+
   return {
     ...b,
     id: x.id,
@@ -291,7 +309,9 @@ app.get("/api/ice/:id", (r, s) => {
 app.get("/api/list", (r, s) => {
   let uid = r.u.id;
   s.json({
-    people: sql("SELECT id,name,face,role FROM users").all(),
+    people: sql(
+      "SELECT id,name,face,role,display,photo IS NOT NULL hasPhoto FROM users LEFT JOIN profiles ON users.id=profiles.uid",
+    ).all(),
     history: sql(
       "SELECT term,count(*) n FROM logs WHERE uid=? GROUP BY term ORDER BY max(stamp) DESC LIMIT 30",
     ).all(uid),
@@ -337,6 +357,7 @@ const norm = (t) =>
     .toLowerCase();
 research({ app, sql, db, dir, access });
 const index = queue({ db, sql, dir, norm });
+workspace({ app, db, sql, dir, hash, access, admin, io, providers });
 app.get("/api/index/:id", (r, s) => {
   let x = access(r.params.id, r.u);
   if (!x) return s.sendStatus(403);
@@ -384,6 +405,7 @@ app.post(
         return s.sendStatus(400);
       }
     }
+    delete item.alias;
     delete item.id;
     delete item.file;
     delete item.filename;
@@ -503,17 +525,36 @@ app.get("/api/file/:id", (r, s) => {
 });
 app.post("/api/ask", async (r, s) => {
   let { provider, model, prompt } = r.body,
-    [url, key] = providers[provider] || [],
+    [url, key] = Object.hasOwn(providers, provider) ? providers[provider] : [],
     secret = process.env[key];
   if (
     !url ||
     !secret ||
     !model ||
-    !prompt ||
+    typeof prompt !== "string" ||
+    !prompt.trim() ||
+    prompt.length > 12000 ||
     typeof model !== "string" ||
     model.length > 160
   )
     return s.sendStatus(400);
+  if (provider === "Manus") {
+    const ans = await fetch(url, {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(35000),
+      headers: { API_KEY: secret, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        prompt: String(prompt).slice(0, 12000),
+        agentProfile: model,
+      }),
+    });
+    if (!ans.ok) return s.sendStatus(502);
+    let j = await ans.json();
+    return s.json(
+      "Tarefa criada no Manus · " + String(j.task_url || j.task_id || j.id),
+    );
+  }
   let claude = provider === "Claude",
     resp = await fetch(url, {
       method: "POST",
