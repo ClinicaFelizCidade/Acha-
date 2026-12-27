@@ -103,11 +103,43 @@ const icon = (n) => '<i data-lucide="' + n + '"></i>',
 let desk;
 const displayName = () =>
   people.find((p) => p.id === me.id)?.display || me.name;
-function spin() {
-  for (let el of document.querySelectorAll(".seed")) {
-    el.classList.remove("spin");
-    void el.offsetWidth;
-    el.classList.add("spin");
+// Colheita · same timing and geometry as the brand site.
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const spinning = new WeakSet();
+  function turn(logo, started){
+    if(!logo || reduced.matches || spinning.has(logo))return;
+    spinning.add(logo);
+    const master=logo.querySelector('.seed'),motion=logo.querySelector('.motion'),orbit=motion.querySelector('.orbit');
+    const points=orbit.querySelectorAll('circle'),gap=motion.querySelector('.gap');
+    const start=started ?? performance.now(),length=1270;
+    const paths=[[36.3,31.3,29.3,24,25,18.6],[67.5,59.1,29.5,75,75,18.6],[24.5,74.8,22.5,25,75,18.6],[74.2,22.4,17.8,75,25,16.9]];
+    const ease=x=>{x=Math.min(1,Math.max(0,x));return x*x*x*(x*(x*6-15)+10)};
+    function step(now){
+      const t=Math.min(1,Math.max(0,(now-start)/length));
+      if(t===1 || reduced.matches || !logo.isConnected){
+        master.removeAttribute('visibility');motion.setAttribute('visibility','hidden');
+        spinning.delete(logo);return;
+      }
+      const angle=-9*ease(t/.16)+373*ease((t-.08)/.81)-4*ease((t-.83)/.17);
+      orbit.setAttribute('transform','rotate('+angle+' 50 50)');
+      paths.forEach(([x,y,r,u,v,w],i)=>{
+        const n=[.026,.052,.078,0][i];
+        const open=ease((t-n)/.33)*(1-ease((t-.63-n)/.29));
+        const cx=x+(u-x)*open,cy=y+(v-y)*open,rad=r+(w-r)*open;
+        const point=points[i];
+        point.setAttribute('cx',cx);point.setAttribute('cy',cy);point.setAttribute('r',rad);
+        if(i===3){
+          gap.setAttribute('cx',cx);gap.setAttribute('cy',cy);gap.setAttribute('r',rad+9.2);
+        }
+      });
+      master.setAttribute('visibility','hidden');motion.removeAttribute('visibility');
+      requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+function spin(start) {
+  for (const logo of document.querySelectorAll('.wordmark')) {
+    if (logo.getClientRects().length) turn(logo, start);
   }
 }
 async function profile(form) {
@@ -546,12 +578,25 @@ function go(p) {
 }
 const nav = (p, i) => btn("go:" + p, p, i, page === p ? "active" : "");
 const search = () =>
-  `<form id="search"><span class="leaf" aria-hidden="true"></span>${icon("search")}<input id="query" autocomplete="off" value="${esc(q)}" aria-label="Buscar" placeholder="${areas.includes(page) ? "Buscar em " + page : "Buscar processos, documentos e pessoas…"}"><kbd>Ctrl K</kbd><button aria-label="Pesquisar">${icon("arrow-right")}</button></form>`;
+  `<form id="search">${icon("search")}<input id="query" autocomplete="off" value="${esc(q)}" aria-label="Buscar" placeholder="${areas.includes(page) ? "Buscar em " + page : "Buscar processos, documentos e pessoas…"}"><kbd>Ctrl K</kbd><button aria-label="Pesquisar"><span class="leaf" aria-hidden="true"></span>${icon("arrow-right")}</button></form>`;
 function render() {
   let home = page === "Início",
     idx = areas.indexOf(page);
   root.dataset.area = String(idx);
-  root.innerHTML = `<aside><button class="brand" data-a="spin" aria-label="Animar Achaí"><svg xmlns="http://www.w3.org/2000/svg" class="wordmark" viewBox="0 0 513 132" role="img" aria-label="Achaí" ><g transform="translate(0 1) scale(1.3)"><g class="seed"><path fill="currentColor" fill-rule="evenodd" d="M17.1985 53.5176A29.3 29.3 0 0 1 52.2283 6.7078A27 27 0 0 0 92.0141 42.6894A29.5 29.5 0 0 1 46.4458 79.7632A22.5 22.5 0 1 1 17.1985 53.5176Z"/><circle cx="74.2" cy="22.4" r="17.8" fill="currentColor"/></g></g><g transform="translate(156 15)"><g transform="translate(0 0)" id="letra-1"><path fill="currentColor" fill-rule="evenodd" d="M0 100L30.9 13.6Q35 2 46.6 2H55L91 100H69.4L62.9 80.3H27.7L21.3 100Z M33.5 62.9H57.1L45.3 27Z"/></g><g transform="translate(90 0)" id="letra-2"><path fill="currentColor" fill-rule="evenodd" d="M71.6 49.7L52.8 54.1C50.8 46.8 45.3 42.7 37.8 42.7C27.3 42.7 20.8 50.8 20.8 63.8C20.8 76.7 27.3 84.9 37.8 84.9C45.7 84.9 51 80.6 53.1 72.8L71.9 77C68.5 92.3 55.6 101.7 37.7 101.7C15.9 101.7 1.1 86.2 1.1 63.8C1.1 41.4 16.4 25.9 37.7 25.9C55.3 25.9 67.9 35 71.6 49.7Z"/></g><g transform="translate(170 0)" id="letra-3"><path fill="currentColor" fill-rule="evenodd" d="M0 100V1H19.4V36.4C24 29.6 31.2 25.9 40.7 25.9C57.1 25.9 66.6 36.4 66.6 54.8V100H47.2V58.9C47.2 48.4 42.6 43 34.4 43C25.5 43 19.4 49.7 19.4 60.1V100Z"/></g><g transform="translate(244 0)" id="letra-4"><path fill="currentColor" fill-rule="evenodd" d="M3 48.3C5.4 34.8 17.7 25.9 35.8 25.9C56.2 25.9 66.8 35.7 66.8 54.9V100H48.5V91.9C43.4 98.3 35.8 101.7 25.8 101.7C10.6 101.7 0.9 93.2 0.9 80.2C0.9 66.2 10 59.6 27.8 56.9L47.8 53.9V52.5C47.8 44.9 43.6 40.9 35 40.9C27.5 40.9 22.7 44.4 21 50.9Z M47.8 66.1L32.1 68.8C23.6 70.2 20.4 73.1 20.4 78.3C20.4 83.6 24.6 86.9 31.4 86.9C41.1 86.9 47.8 80.6 47.8 71.8Z"/></g><g transform="translate(324 0)" id="letra-5"><path fill="currentColor" fill-rule="evenodd" d="M0 27.6H19.4V100H0Z M-0.8 18L11.2 1H32.1L16.9 18Z"/></g></g></svg></button>${nav("Início", "house") + nav("Busca", "search") + nav("Favoritos", "star") + nav("Compartilhados", "users-round") + nav("Reuniões", "video") + nav("Demandas", "circle-check-big")}<small>Áreas</small>${areas
+  root.innerHTML = `<aside><button class="brand" data-a="spin" aria-label="Animar Achaí"><svg xmlns="http://www.w3.org/2000/svg" class="wordmark" viewBox="0 0 513 132" role="img" aria-label="Achaí" ><g transform="translate(0 1) scale(1.3)"><g class="seed"><path fill="currentColor" fill-rule="evenodd" d="M17.1985 53.5176A29.3 29.3 0 0 1 52.2283 6.7078A27 27 0 0 0 92.0141 42.6894A29.5 29.5 0 0 1 46.4458 79.7632A22.5 22.5 0 1 1 17.1985 53.5176Z"/><circle cx="74.2" cy="22.4" r="17.8" fill="currentColor"/></g><g class="motion" visibility="hidden">
+   <mask id="mask-desktop" maskUnits="userSpaceOnUse" x="-16" y="-16" width="132" height="132">
+     <rect x="-16" y="-16" width="132" height="132" fill="white"/>
+     <circle class="gap" cx="74.2" cy="22.4" r="27" fill="black"/>
+   </mask>
+   <g class="orbit">
+     <g mask="url(#mask-desktop)" fill="currentColor">
+       <circle cx="36.3" cy="31.3" r="29.3"/>
+       <circle cx="67.5" cy="59.1" r="29.5"/>
+       <circle cx="24.5" cy="74.8" r="22.5"/>
+     </g>
+     <circle cx="74.2" cy="22.4" r="17.8" fill="currentColor"/>
+   </g>
+ </g></g><g transform="translate(156 15)"><g transform="translate(0 0)" id="letra-1"><path fill="currentColor" fill-rule="evenodd" d="M0 100L30.9 13.6Q35 2 46.6 2H55L91 100H69.4L62.9 80.3H27.7L21.3 100Z M33.5 62.9H57.1L45.3 27Z"/></g><g transform="translate(90 0)" id="letra-2"><path fill="currentColor" fill-rule="evenodd" d="M71.6 49.7L52.8 54.1C50.8 46.8 45.3 42.7 37.8 42.7C27.3 42.7 20.8 50.8 20.8 63.8C20.8 76.7 27.3 84.9 37.8 84.9C45.7 84.9 51 80.6 53.1 72.8L71.9 77C68.5 92.3 55.6 101.7 37.7 101.7C15.9 101.7 1.1 86.2 1.1 63.8C1.1 41.4 16.4 25.9 37.7 25.9C55.3 25.9 67.9 35 71.6 49.7Z"/></g><g transform="translate(170 0)" id="letra-3"><path fill="currentColor" fill-rule="evenodd" d="M0 100V1H19.4V36.4C24 29.6 31.2 25.9 40.7 25.9C57.1 25.9 66.6 36.4 66.6 54.8V100H47.2V58.9C47.2 48.4 42.6 43 34.4 43C25.5 43 19.4 49.7 19.4 60.1V100Z"/></g><g transform="translate(244 0)" id="letra-4"><path fill="currentColor" fill-rule="evenodd" d="M3 48.3C5.4 34.8 17.7 25.9 35.8 25.9C56.2 25.9 66.8 35.7 66.8 54.9V100H48.5V91.9C43.4 98.3 35.8 101.7 25.8 101.7C10.6 101.7 0.9 93.2 0.9 80.2C0.9 66.2 10 59.6 27.8 56.9L47.8 53.9V52.5C47.8 44.9 43.6 40.9 35 40.9C27.5 40.9 22.7 44.4 21 50.9Z M47.8 66.1L32.1 68.8C23.6 70.2 20.4 73.1 20.4 78.3C20.4 83.6 24.6 86.9 31.4 86.9C41.1 86.9 47.8 80.6 47.8 71.8Z"/></g><g transform="translate(324 0)" id="letra-5"><path fill="currentColor" fill-rule="evenodd" d="M0 27.6H19.4V100H0Z M-0.8 18L11.2 1H32.1L16.9 18Z"/></g></g></svg></button>${nav("Início", "house") + nav("Busca", "search") + nav("Favoritos", "star") + nav("Compartilhados", "users-round") + nav("Reuniões", "video") + nav("Demandas", "circle-check-big")}<small>Áreas</small>${areas
     .slice(0, 5)
     .map((p, i) => nav(p, icons[i]))
     .join(
@@ -573,13 +618,16 @@ function render() {
   mini.setAttribute("aria-label", "Animar Achaí");
   const glyph = $(".wordmark").cloneNode(true);
   glyph.setAttribute("viewBox", "0 0 132 132");
+  glyph.querySelector('mask').id = 'mask-mobile';
+  glyph.querySelector('[mask]').setAttribute('mask', 'url(#mask-mobile)');
   mini.append(glyph);
   $("main > header .flex").insertBefore(mini, $(".seal"));
   if ($("#search"))
     $("#search").onsubmit = async (e) => {
       e.preventDefault();
       q = $("#query").value.trim();
-      spin();
+      const started = performance.now();
+      spin(started);
       if (home) page = "Busca";
       if (q) {
         await api("history", { term: q });
@@ -590,7 +638,7 @@ function render() {
       }
       limit = 30;
       render();
-      spin();
+      spin(performance.now()-started < 1270 ? started : undefined);
       if (
         page === "Jurídico" &&
         /^(?:lei|decreto|art\.|\d{1,3}\.\d{3}|\d{3,6}(?:\/\d{2,4})?$)/i.test(q)

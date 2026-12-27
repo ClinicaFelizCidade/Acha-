@@ -1461,10 +1461,10 @@ button.brand {
   transform-box: fill-box;
   transform-origin: center;
 }
-.seed circle {
+.seed circle, .orbit > circle {
   fill: var(--area, var(--accent));
 }
-.dark .seed circle {
+.dark .seed circle, .dark .orbit > circle {
   fill: var(--tone, #d4f47b);
 }
 [data-area="0"] {
@@ -1496,17 +1496,18 @@ aside .active {
   isolation: isolate;
 }
 #search button {
-  background: var(--area, var(--accent));
-  color: white;
+  position: relative;
+  overflow: visible;
   aspect-ratio: 1;
   flex-shrink: 0;
 }
 #search .leaf {
   position: absolute;
-  right: 13px;
-  top: -19px;
-  width: 28px;
-  height: 17px;
+  pointer-events: none;
+  left: 62%;
+  bottom: 96%;
+  width: 50%;
+  height: 30%;
   border-radius: 100% 0 100% 0;
   background: linear-gradient(152deg, #469967 49%, #186341 51%);
   transform: rotate(-9deg);
@@ -1515,7 +1516,7 @@ aside .active {
 #search .leaf:before {
   content: "";
   position: absolute;
-  inset: 0 20px -3px -8px;
+  inset: 0 92% 0 -46%;
   background: #38845a;
   border-radius: 0 100% 0 100%;
   transform: rotate(10deg);
@@ -1767,17 +1768,6 @@ summary {
       opacity: 1;
     }
   }
-  @keyframes pick {
-    0% {
-      transform: rotate(0);
-    }
-    60% {
-      transform: rotate(369deg);
-    }
-    100% {
-      transform: rotate(360deg);
-    }
-  }
   @keyframes drift {
     0%,
     100% {
@@ -1812,7 +1802,7 @@ summary {
   .hero #search {
     animation: grow 0.69s cubic-bezier(0.22, 0.68, 0.23, 1);
   }
-  .hero #search > *:not(.leaf) {
+  .hero #search > * {
     animation: reveal 0.7s ease-out;
   }
   .hero #search:focus-within {
@@ -1821,9 +1811,7 @@ summary {
   #search .leaf {
     animation: drift 5s ease-in-out infinite;
   }
-  .seed.spin {
-    animation: pick 0.86s cubic-bezier(0.45, 0, 0.25, 1);
-  }
+
   .pose-team {
     animation: head 6s ease-in-out var(--delay) infinite;
   }
@@ -1862,12 +1850,7 @@ summary {
 #search:has(.leaf) {
   margin-top: 26px;
 }
-#search .leaf {
-  top: -14px;
-  right: 20px;
-  width: 24px;
-  height: 14px;
-}
+
 .atlas .leaflet-bar a {
   border-radius: 0;
 }
