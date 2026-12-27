@@ -1,5 +1,7 @@
+import { factor } from "./factor.mjs";
 import compression from "compression";
-import { fork } from "node:child_process";
+import { research } from "./research.mjs";
+import { queue } from "./queue.mjs";
 import path from "node:path";
 import express from "express";
 import multer from "multer";
@@ -24,7 +26,7 @@ const db = new DatabaseSync(dir + "/achai.sqlite"),
   sql = (q) => db.prepare(q),
   token = () => randomBytes(24).toString("hex"),
   hash = (s) => createHash("sha256").update(s).digest("hex");
-db.exec(`PRAGMA journal_mode=WAL;
+db.exec(`PRAGMA journal_mode=WAL;PRAGMA secure_delete=ON;
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,name TEXT UNIQUE,salt TEXT,pw TEXT,role TEXT,face INTEGER,prefs TEXT DEFAULT '{}');
 CREATE TABLE IF NOT EXISTS sessions(k TEXT PRIMARY KEY,uid INTEGER,expires INTEGER);
 CREATE TABLE IF NOT EXISTS invites(k TEXT PRIMARY KEY,name TEXT,role TEXT,face INTEGER,expires INTEGER);
@@ -48,7 +50,12 @@ const io = new Server(server, {
   allowRequest: (r, cb) =>
     cb(null, r.headers.origin === (origin || "http://" + r.headers.host)),
 });
-app.use(compression());
+app.use(
+  compression({
+    filter: (r, s) =>
+      r.path.startsWith("/api/factor") ? false : compression.filter(r, s),
+  }),
+);
 app.disable("x-powered-by");
 app.use((r, s, next) => {
   s.set({
@@ -63,8 +70,17 @@ app.use((r, s, next) => {
       r.get("Origin") !== (origin || "http://" + r.headers.host))
   )
     return s.sendStatus(403);
+  if (origin && new URL(origin).host !== r.headers.host)
+    return s.sendStatus(403);
+  if (origin && !origin.startsWith("https://")) return s.sendStatus(403);
   if (!origin && !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(r.headers.host))
     return s.sendStatus(403);
+  next();
+});
+app.use((r, s, next) => {
+  if (/^\/(team|think|wow|laugh)\.webp$/i.test(r.path) && !user(r))
+    return s.sendStatus(401);
+  if (/\.webp$/i.test(r.path)) s.set("Cache-Control", "private, no-cache");
   next();
 });
 app.use(express.static("public"), express.json({ limit: "2mb" }));
@@ -88,9 +104,10 @@ const providers = {
   Claude: ["https://api.anthropic.com/v1/messages", "ANTHROPIC_KEY"],
   Local: [process.env.LOCAL_URL, "LOCAL_KEY"],
 };
+const second = factor({ app, sql, db, hash, token, io });
 app.get("/api/me", (r, s) =>
   s.json({
-    user: r.u,
+    user: r.u ? { ...r.u, factor: second.active(r.u.id) } : null,
     first: first(),
     providers: Object.keys(providers).filter(
       (k) => providers[k][0] && process.env[providers[k][1]],
@@ -156,6 +173,7 @@ app.post("/api/login", (r, s) => {
     !timingSafeEqual(Buffer.from(u.pw, "hex"), scryptSync(password, u.salt, 64))
   )
     return s.sendStatus(401);
+  if (!second.verify(u, r.body.otp)) return s.sendStatus(401);
   let key = token();
   sql("INSERT INTO sessions VALUES(?,?,?)").run(
     hash(key),
@@ -317,55 +335,8 @@ const norm = (t) =>
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
-function index(file, kind) {
-  const worker = fork("./indexer.mjs", [dir + "/" + file, kind], {
-    silent: true,
-    execArgv: ["--max-old-space-size=384"],
-    env: {},
-  });
-  const timer = setTimeout(() => worker.kill(), 60000);
-  worker.once("exit", () => clearTimeout(timer));
-  worker.once("message", ({ pages, partial }) => {
-    db.exec("BEGIN");
-    try {
-      pages.forEach((t, i) =>
-        sql("INSERT INTO pages VALUES(?,?,?,?)").run(file, i + 1, t, norm(t)),
-      );
-      sql("INSERT INTO pages VALUES(?,?,?,?)").run(
-        file,
-        0,
-        pages.some((t) => t.trim())
-          ? partial
-            ? "Índice parcial"
-            : "Texto pesquisável"
-          : "Sem texto · requer OCR",
-        "",
-      );
-      db.exec("COMMIT");
-    } catch {
-      db.exec("ROLLBACK");
-    }
-  });
-}
-app.post("/api/text", (r, s) => {
-  let terms = norm(r.body.term || "")
-    .trim()
-    .slice(0, 160)
-    .split(/\s+/)
-    .slice(0, 10);
-  if (!terms[0]) return s.json([]);
-  let hits = sql(
-    "SELECT i.id,p.page,p.content,p.flat FROM items i JOIN pages p ON json_extract(i.body,'$.file')=p.file WHERE p.page>0 AND (i.owner=? OR i.id IN (SELECT item FROM grants WHERE uid=?)) AND " +
-      terms.map(() => "instr(p.flat,?)>0").join(" AND ") +
-      " LIMIT 100",
-  ).all(r.u.id, r.u.id, ...terms);
-  s.json(
-    hits.map((x) => {
-      let j = Math.max(0, x.flat.indexOf(terms[0]) - 55);
-      return { id: x.id, page: x.page, snippet: x.content.slice(j, j + 180) };
-    }),
-  );
-});
+research({ app, sql, db, dir, access });
+const index = queue({ db, sql, dir, norm });
 app.get("/api/index/:id", (r, s) => {
   let x = access(r.params.id, r.u);
   if (!x) return s.sendStatus(403);
@@ -397,6 +368,22 @@ app.post(
     )
       return s.sendStatus(400);
     let { shared = [], rev, owner, ...item } = b;
+    if (
+      !shared.every(Number.isSafeInteger) ||
+      shared.length > 14 ||
+      b.title.length > 700 ||
+      (typeof b.notes === "object" && b.notes !== null)
+    )
+      return s.sendStatus(400);
+    if (b.url) {
+      try {
+        let url = new URL(b.url);
+        if (url.protocol !== "https:" || url.username || url.password)
+          return s.sendStatus(400);
+      } catch {
+        return s.sendStatus(400);
+      }
+    }
     delete item.id;
     delete item.file;
     delete item.filename;
@@ -434,6 +421,9 @@ app.post(
       item.type !== "Reunião"
     )
       io.in("r" + id).disconnectSockets();
+    if (!Array.isArray(shared) || !shared.every(Number.isSafeInteger))
+      return s.sendStatus(400);
+    item.allowText = item.allowText === true && r.u.id === 1 && !item.file;
     let body = JSON.stringify(item),
       prior = old ? grants(id) : [];
     db.exec("BEGIN");
@@ -456,6 +446,12 @@ app.post(
         sql(
           "INSERT OR IGNORE INTO grants SELECT ?,id FROM users WHERE id=? AND id<>?",
         ).run(id, uid, r.u.id);
+      sql("INSERT INTO audit VALUES(?,?,?,?)").run(
+        r.u.id,
+        old ? "alteração" : "criação",
+        id,
+        Date.now(),
+      );
       db.exec("COMMIT");
     } catch (e) {
       db.exec("ROLLBACK");
@@ -465,7 +461,11 @@ app.post(
       index(item.file, item.filename.split(".").pop().toLowerCase());
     for (let uid of new Set([...prior, ...grants(id), r.u.id]))
       io.to("u" + uid).emit("changed");
-    for (let uid of prior.filter((u) => !grants(id).includes(u)))
+    for (let uid of prior.filter(
+      (u) =>
+        !grants(id).includes(u) ||
+        (old && JSON.parse(old.body).allowText && !item.allowText),
+    ))
       io.in("u" + uid).disconnectSockets();
     s.json({ id });
   },
@@ -492,13 +492,28 @@ app.get("/api/file/:id", (r, s) => {
     );
   let b = JSON.parse(x.body);
   if (!b.file) return s.sendStatus(404);
+  if (!/^[a-f0-9]{48}$/.test(b.file)) return s.sendStatus(400);
+  sql("INSERT INTO audit VALUES(?,?,?,?)").run(
+    r.u.id,
+    "download",
+    x.id || +r.params.id,
+    Date.now(),
+  );
   s.download(path.resolve(dir, b.file), b.filename);
 });
 app.post("/api/ask", async (r, s) => {
   let { provider, model, prompt } = r.body,
     [url, key] = providers[provider] || [],
     secret = process.env[key];
-  if (!url || !secret || !model || !prompt) return s.sendStatus(400);
+  if (
+    !url ||
+    !secret ||
+    !model ||
+    !prompt ||
+    typeof model !== "string" ||
+    model.length > 160
+  )
+    return s.sendStatus(400);
   let claude = provider === "Claude",
     resp = await fetch(url, {
       method: "POST",
@@ -526,6 +541,18 @@ io.use((s, next) => {
 });
 io.on("connection", (s) => {
   s.join("u" + s.u.id);
+  let last = 0;
+  s.on("react", (kind) => {
+    if (
+      !s.room ||
+      !["wow", "think", "laugh", "team"].includes(kind) ||
+      Date.now() - last < 700 ||
+      !user(s.request)
+    )
+      return;
+    last = Date.now();
+    io.to(s.room).emit("reaction", s.u.name, kind);
+  });
   const expiry = setInterval(() => {
     if (!user(s.request)) s.disconnect(true);
   }, 30000);

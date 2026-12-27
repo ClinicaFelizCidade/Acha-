@@ -93,8 +93,8 @@ let me,
   focusId;
 const icon = (n) => '<i data-lucide="' + n + '"></i>',
   paint = () => lucide.createIcons(),
-  av = (f, z = 38) =>
-    `<span class="face" style="width:${z}px;height:${z}px;background-position:${((f % 4) * 100) / 3}% ${(Math.floor(f / 4) * 100) / 3}%"></span>`;
+  av = (f, z = 38, emotion = "team") =>
+    `<span class="face pose-${emotion}" style="width:${z}px;height:${z}px;background-position:${((f % 4) * 100) / 3}% ${(Math.floor(f / 4) * 100) / 3}%"></span>`;
 const btn = (a, l, i = "", c = "") =>
     `<button type="button" data-a="${esc(a)}" class="${c}" title="${esc(l)}">${i ? icon(i) : ""}<span>${esc(l)}</span></button>`,
   link = (u, l) =>
@@ -105,6 +105,238 @@ const options = (a, v) =>
       .join(""),
   select = (k, a, v) =>
     `<select name="${k}" aria-label="${k}">${options(a, v)}</select>`;
+async function brief(id) {
+  let x = find(id);
+  let b = await api("brief/" + id);
+  const quote = (z) =>
+    '<button class="quote" data-a="read:' +
+    x.id +
+    "-" +
+    z.p +
+    '"><span><sub>Página ' +
+    z.p +
+    " · " +
+    esc(z.mode) +
+    "</sub>" +
+    esc(z.quote) +
+    "</span>" +
+    icon("arrow-up-right") +
+    "</button>";
+  show(
+    "Leitura preliminar",
+    `<h3>${esc(x.title)}</h3><p>${b.n} páginas processadas · ${b.unclear} com pouco texto ou erro. Os trechos abaixo foram selecionados automaticamente. Uma solicitação antiga pode já ter sido atendida.</p><h2>Contexto</h2>${b.summary.map(quote).join("") || "<p>Não encontrei um trecho de contexto suficientemente claro.</p>"}<h2>Pontos para verificar</h2>${
+      Object.entries(b.alerts)
+        .map(
+          ([label, g]) =>
+            '<section class="check"><strong>' +
+            esc(label) +
+            " · " +
+            g.pages +
+            " pág.</strong><p>" +
+            esc(g.check) +
+            "</p>" +
+            g.examples.map(quote).join("") +
+            "</section>",
+        )
+        .join("") ||
+      "<p>Não encontrei alertas pelas regras disponíveis. Verifique o original.</p>"
+    }${btn("pass:" + x.id, "Criar demanda de revisão", "send", "primary")}`,
+    true,
+  );
+}
+function printMarks() {
+  let box = $("#marks");
+  api("marks").then((rows) => {
+    if (!box || !rows.length) return;
+    box.innerHTML =
+      "<h2>Páginas marcadas</h2>" +
+      rows
+        .filter((m) => find(m.item))
+        .map((m) =>
+          btn(
+            "read:" + m.item + "-" + m.p,
+            find(m.item).title + " · p. " + m.p,
+            "bookmark",
+            "soft",
+          ),
+        )
+        .join("");
+    paint();
+  });
+}
+
+let readingTerm = "",
+  readingPage,
+  exact = false;
+const expressions = {
+  team: "Natural",
+  laugh: "Alegria",
+  wow: "Surpresa",
+  think: "Pensando",
+};
+function reactions(i, cb) {
+  return (
+    '<div class="flex wrap reactions">' +
+    Object.keys(expressions)
+      .map(
+        (k) =>
+          '<button type="button" title="' +
+          expressions[k] +
+          '" data-a="' +
+          cb +
+          ":" +
+          k +
+          '" aria-label="' +
+          expressions[k] +
+          '">' +
+          av(i, 48, k) +
+          "</button>",
+      )
+      .join("") +
+    "</div>"
+  );
+}
+function marked(body, t) {
+  let words = norm(t)
+    .match(/[a-z0-9]{3,}/g)
+    ?.filter(
+      (x) =>
+        ![
+          "que",
+          "uma",
+          "dos",
+          "das",
+          "qual",
+          "para",
+          "com",
+          "por",
+          "sobre",
+          "como",
+        ].includes(x),
+    )
+    .slice(0, 12);
+  if (!words?.length) return esc(body);
+  let out = "",
+    i = 0;
+  for (let m of norm(body).matchAll(new RegExp(words.join("|"), "g"))) {
+    out +=
+      esc(body.slice(i, m.index)) +
+      "<mark>" +
+      esc(body.slice(m.index, m.index + m[0].length)) +
+      "</mark>";
+    i = m.index + m[0].length;
+  }
+  return out + esc(body.slice(i));
+}
+function checks(data) {
+  return data
+    .map(
+      (d) =>
+        '<section class="check"><strong>' +
+        esc(d.label) +
+        "</strong><blockquote>…" +
+        esc(d.quote) +
+        "…</blockquote><p>" +
+        esc(d.check) +
+        "</p></section>",
+    )
+    .join("");
+}
+function hits(node, pages, term, agent = false) {
+  readingTerm = term;
+  if (!pages.length) {
+    node.innerHTML =
+      "<p>Nenhuma passagem encontrada no texto disponível. Tente outro termo ou confira o original.</p>";
+    return;
+  }
+  let count = agent ? 4 : 3;
+  function draw() {
+    node.innerHTML =
+      "<header><h2>" +
+      (agent ? "Evidências para revisão" : "Dentro dos documentos") +
+      "</h2><small>" +
+      pages.length +
+      (pages.length === 60 ? "+" : "") +
+      " trechos</small></header>" +
+      (agent
+        ? "<p>Os alertas são hipóteses de leitura. Confira a data, a vigência e a existência de resposta nas peças posteriores.</p>"
+        : "") +
+      pages
+        .slice(0, count)
+        .map((y) => {
+          let x = find(y.id);
+          if (!x) return "";
+          return (
+            '<section class="hit"><button data-a="read:' +
+            y.id +
+            "-" +
+            y.page +
+            '"><span><sub>Página ' +
+            y.page +
+            " · " +
+            esc(y.mode) +
+            " · " +
+            esc(x.project || x.area) +
+            "</sub><strong>" +
+            esc(x.title) +
+            "</strong></span>" +
+            icon("arrow-up-right") +
+            "</button><p>…" +
+            marked(y.snippet, term) +
+            "…</p>" +
+            (agent ? checks(y.checks) : "") +
+            "</section>"
+          );
+        })
+        .join("") +
+      (pages.length > count
+        ? btn("expand", "Mostrar mais trechos", "chevron-down", "soft")
+        : "");
+    let more = node.querySelector("[data-a=expand]");
+    if (more)
+      more.onclick = () => {
+        count += 6;
+        draw();
+      };
+    paint();
+  }
+  draw();
+}
+async function readPage(id, p) {
+  const x = find(id);
+  if (!x) return;
+  let data = await api("read/" + id + "/" + p);
+  readingPage = { id, p };
+  show(
+    x.title,
+    `<div class="readerHead"><span>${esc(x.project || x.area)} · ${esc(data.mode)}</span>${btn("smaller", "Reduzir texto", "minus", "only")}${btn("larger", "Ampliar texto", "plus", "only")}<div id="savePage" class="${data.saved ? "marked" : ""}">${btn("mark", "Marcar página", "bookmark", "only")}</div>${btn("citation", "Copiar referência", "copy", "only")}${btn("task", "Criar demanda", "send", "soft")}</div><div class="readerGrid"><section class="paper"><div id="sheet">${marked(data.body, readingTerm) || "Sem texto recuperado. Consulte a página original."}</div></section><section class="review"><h3>Para conferir</h3>${checks(data.checks) || "<p>Sem alertas automáticos nesta página. Revise o documento antes de concluir.</p>"}${x.filename ? link("/api/file/" + x.id, "Baixar original") : x.url ? link(x.url.split("#")[0] + "#page=" + p, "Abrir no Drive") : ""}<p>Texto extraído para leitura. A folha dos autos pode ter outra numeração. Confira nomes, datas e medidas no original.</p>${data.sha ? "<details><summary>Identificador do PDF · SHA-256</summary>" + esc(data.sha) + "</details>" : ""}</section></div><form id="pager">${p > 1 ? btn("read:" + id + "-" + (p - 1), "Anterior", "chevron-left", "only") : ""} Página <input aria-label="Número da página" type="number" min="1" max="${data.n}" value="${p}" required> de ${data.n}<button>Ir</button>${p < data.n ? btn("read:" + id + "-" + (p + 1), "Próxima", "chevron-right", "only") : ""}</form>`,
+    true,
+  );
+  modal.classList.add("reader");
+  modal.scrollTop = 0;
+  $("#pager").onsubmit = (e) => {
+    e.preventDefault();
+    readPage(id, +$("#pager input").value);
+  };
+  $("#sheet mark")?.scrollIntoView({ block: "center" });
+}
+function citation() {
+  let x = find(readingPage.id);
+  return (
+    x.title +
+    " · " +
+    (x.project || x.area) +
+    " · registro " +
+    x.id +
+    " · v" +
+    x.rev +
+    " · página " +
+    readingPage.p +
+    " · " +
+    (x.url || location.origin + "/#" + x.id)
+  );
+}
+
 function toast(t) {
   $("#toast").textContent = t;
   clearTimeout(timeout);
@@ -130,9 +362,10 @@ async function api(p, b) {
     if (r.status === 401 && me) location.reload();
     throw Error(
       {
+        404: "Texto indisponível ou ainda em processamento. Confira a fonte.",
         409: "Versão alterada ou nome em uso. Confira antes de salvar.",
         403: "Sem permissão ou convite inválido.",
-        401: "Confira o nome, a senha e o código.",
+        401: "Confira nome, senha e códigos. Se já usou o segundo fator, aguarde um novo código.",
         429: "Muitas tentativas. Aguarde um minuto.",
         502: "Confira a chave e o modelo do provedor.",
       }[r.status] ||
@@ -154,11 +387,13 @@ function show(title, html, wide = false) {
     `<header><h2>${esc(title)}</h2>${btn("close", "Fechar", "x", "only")}</header><div class="error"></div>` +
     html;
   modal.showModal();
+  modal.scrollTop = 0;
   paint();
 }
 modal.onclose = () => {
   clean?.();
   clean = null;
+  modal.replaceChildren();
 };
 async function load() {
   ({ items, people, history, stars } = await api("list"));
@@ -168,7 +403,7 @@ async function init() {
   me = a.user;
   providers = a.providers;
   if (!me) {
-    root.innerHTML = `<div class="login"><form><img src="logo.svg" width="132"><h1>${a.first ? "Seu espaço na Clínica" : "Boas-vindas"}</h1><p>${a.first ? "Crie a senha de Daylan · IC em Administração." : "Use seu nome de acesso ou ative um convite."}</p>${a.first ? "" : '<label>Nome<input name="name" autocomplete="username"></label>'}<label>Senha · 12 ou mais caracteres<input type="password" name="password" required minlength="12" maxlength="200"></label><label>${a.first ? "Código de instalação · apenas no servidor HTTPS" : "Código de convite · só no primeiro acesso"}<input name="code"></label><button class="primary">${a.first ? "Criar meu espaço" : "Entrar"} ${icon("arrow-right")}</button></form></div>`;
+    root.innerHTML = `<div class="login"><form><img src="logo.svg" width="132"><h1>${a.first ? "Seu espaço na Clínica" : "Boas-vindas"}</h1><p>${a.first ? "Crie a senha de Daylan · IC em Administração." : "Use seu nome de acesso ou ative um convite."}</p>${a.first ? "" : '<label>Nome<input name="name" autocomplete="username"></label>'}<label>Senha · 12 ou mais caracteres<input type="password" name="password" required minlength="12" maxlength="200"></label><label>${a.first ? "Código de instalação · apenas no servidor HTTPS" : "Código de convite · só no primeiro acesso"}<input name="code"></label>${a.first ? "" : '<label>Segundo fator, se ativado<input name="otp" autocomplete="one-time-code" placeholder="Código do aplicativo ou de recuperação"></label>'}<button class="primary">${a.first ? "Criar meu espaço" : "Entrar"} ${icon("arrow-right")}</button></form></div>`;
     paint();
     $("form").onsubmit = async (e) => {
       e.preventDefault();
@@ -181,8 +416,13 @@ async function init() {
   document.body.className = prefs.theme === "Escuro" ? "dark" : "";
   await load();
   socket = io({ transports: ["websocket"] });
+  socket.on("connect", () => {
+    if (!$("#content")) location.reload();
+  });
   socket.on("changed", async () => {
     await load();
+    if (modal.open && (modal.classList.contains("reader") || $("#output")))
+      modal.close();
     if (!modal.open && !$("input:focus")) render();
     else if (
       modal.open &&
@@ -192,7 +432,10 @@ async function init() {
       modal.close();
   });
   socket.on("disconnect", () => {
-    if (clean) modal.close();
+    if (modal.open) modal.close();
+    if (socket.disconnected)
+      root.innerHTML =
+        "<p>Conexão interrompida. Recarregue para continuar.</p>";
   });
   render();
   let id = +location.hash.slice(1);
@@ -209,11 +452,11 @@ function go(p) {
 }
 const nav = (p, i) => btn("go:" + p, p, i, page === p ? "active" : "");
 const search = () =>
-  `<form id="search">${icon("search")}<input id="query" autocomplete="off" value="${esc(q)}" aria-label="Buscar" placeholder="${innerWidth < 680 ? "Buscar no Achaí…" : areas.includes(page) ? "Buscar em " + page : "Buscar processos, documentos e pessoas…"}"><kbd>⌘ K</kbd><button aria-label="Pesquisar">${icon("arrow-right")}</button></form>`;
+  `<form id="search">${icon("search")}<input id="query" autocomplete="off" value="${esc(q)}" aria-label="Buscar" placeholder="${innerWidth < 680 ? "Buscar no Achaí…" : areas.includes(page) ? "Buscar em " + page : "Buscar processos, documentos e pessoas…"}"><kbd>Ctrl K</kbd><button aria-label="Pesquisar">${icon("arrow-right")}</button></form>`;
 function render() {
   let home = page === "Início",
     idx = areas.indexOf(page);
-  root.innerHTML = `<aside><img class="brand" src="logo.svg" alt="Achaí">${nav("Início", "house") + nav("Busca", "search") + nav("Favoritos", "star") + nav("Compartilhados", "users-round") + nav("Reuniões", "video") + nav("Demandas", "circle-check-big")}<small>Áreas</small>${areas
+  root.innerHTML = `<aside><img class="brand" src="${prefs.theme === "Escuro" ? "inversa.svg" : "logo.svg"}" alt="Achaí">${nav("Início", "house") + nav("Busca", "search") + nav("Favoritos", "star") + nav("Compartilhados", "users-round") + nav("Reuniões", "video") + nav("Demandas", "circle-check-big")}<small>Áreas</small>${areas
     .slice(0, 5)
     .map((p, i) => nav(p, icons[i]))
     .join(
@@ -236,12 +479,28 @@ function render() {
       if (home) page = "Busca";
       if (q) {
         await api("history", { term: q });
-        await load();
+        history = [
+          { term: q, n: (history.find((h) => h.term === q)?.n || 0) + 1 },
+          ...history.filter((h) => h.term !== q),
+        ].slice(0, 30);
       }
       limit = 30;
       render();
     };
   content();
+  if (home) {
+    let el = document.createElement("div");
+    el.className = "coverage";
+    $(".hero").after(el);
+    api("coverage").then((c) => {
+      if (c.docs)
+        el.textContent =
+          c.docs +
+          " PDFs no índice · " +
+          c.pages.toLocaleString("pt-BR") +
+          " páginas";
+    });
+  }
   paint();
 }
 function row(x) {
@@ -267,11 +526,11 @@ function content() {
     el.innerHTML = `<div class="cols"><section><header><h2>Recentes</h2>${btn("go:Busca", "Ver tudo", "arrow-right", "text")}</header>${list(recent.slice(0, 5))}</section><section><header><h2>Minha agenda</h2>${btn("new:Demanda", "Nova demanda", "plus", "only")}</header>${agenda.length ? list(agenda.slice(0, 4)) : `<div class="agenda"><div class="stack">${[me.face, 1, 2, 3].map((f) => av(f, 44)).join("")}</div><h3>Reúna a equipe</h3><p>Organize a pauta e os materiais em um só lugar.</p>${btn("new:Reunião", "Criar reunião", "video", "primary")}</div>`}</section></div>`;
   else if (page === "Equipe")
     el.innerHTML =
-      '<p>Diretório da Clínica · os convites ativam o acesso individual.</p><div class="team">' +
+      '<p>Selecione um avatar para ver suas expressões.</p><div class="team">' +
       names
         .map(
           (n, i) =>
-            `<div>${av(i, 84)}<h3>${n}</h3><sub>${roles[i]}</sub><p>${people.some((p) => p.face === i) ? "Conta ativa" : "Sem acesso"}</p></div>`,
+            `<div><button data-a="mood:${i}" title="Expressões de ${n}">${av(i, 84)}</button><h3>${n}</h3><sub>${roles[i]}</sub><p>${people.some((p) => p.face === i) ? "Conta ativa" : "Sem acesso"}</p></div>`,
         )
         .join("") +
       "</div>";
@@ -342,7 +601,7 @@ function content() {
           btn("forget", "Apagar histórico", "trash-2", "only") +
           "</div>"
         : ""
-    }${page === "Mídias e TI" ? links(["Canva", "Adobe", "Instagram"]) + metrics(results) : ""}${page === "Reuniões" ? links(["Meet", "Apresentações"]) : ""}<div id="matches"></div><h3>${results.length} registros</h3>${list(results.slice(0, limit))}${results.length > limit ? btn("more", "Carregar mais", "plus", "soft") : ""}`;
+    }${page === "Mídias e TI" ? links(["Canva", "Adobe", "Instagram"]) + metrics(results) : ""}${page === "Reuniões" ? links(["Meet", "Apresentações"]) : ""}<label class="flex"><input id="exact" type="checkbox" ${exact ? "checked" : ""}>Frase exata nos documentos</label><div id="matches"></div><h3>${results.length} registros</h3>${list(results.slice(0, limit))}${results.length > limit ? btn("more", "Carregar mais", "plus", "soft") : ""}`;
     if (q) {
       let m = $("#matches"),
         allowed = new Set(
@@ -355,27 +614,21 @@ function content() {
             )
             .map((x) => x.id),
         );
-      api("text", { term: q }).then((h) => {
-        let z = h.filter((y) => allowed.has(y.id) && find(y.id));
-        if (z.length) {
-          m.innerHTML =
-            "<h3>Trechos dos anexos</h3>" +
-            z
-              .map(
-                (y) =>
-                  row(find(y.id)) +
-                  "<p>" +
-                  (/pdf$/i.test(find(y.id).filename)
-                    ? "Página " + y.page + " · "
-                    : "") +
-                  esc(y.snippet) +
-                  "</p>",
-              )
-              .join("");
-          paint();
-        }
-      });
+      let term = q;
+      m.innerHTML = "<p>Procurando nas páginas…</p>";
+      api("text", { term, ids: [...allowed], exact }).then((h) =>
+        hits(m, h, term),
+      );
     }
+    if (page === "Favoritos") {
+      el.insertAdjacentHTML("afterbegin", '<section id="marks"></section>');
+      printMarks();
+    }
+    if ($("#exact"))
+      $("#exact").onchange = (e) => {
+        exact = e.target.checked;
+        content();
+      };
     el.querySelectorAll("select").forEach(
       (s) =>
         (s.onchange = () => {
@@ -456,7 +709,7 @@ function edit(x = {}) {
     area = x.area || (areas.includes(page) ? page : "Geral");
   show(
     x.id ? "Editar e compartilhar" : "Novo registro",
-    `<form id="edit"><div class="pair"><label>Tipo${select("type", types, t)}</label><label>Área${select("area", areas, area)}</label></div>${input("title", "Título", x.title)}<div class="pair">${input("project", "Caso ou projeto", x.project) + input("when", "Data e hora local", x.when, "datetime-local")}</div><div id="custom"></div><label>Notas e contexto<textarea name="notes">${esc(x.notes)}</textarea></label>${input("source", "Fonte ou referência", x.source) + input("url", "Link HTTPS", x.url, "url")}<label>Arquivo · até 40 MB ${esc(x.filename)}<input name="upload" type="file"></label><h3>Quem pode consultar?</h3><p>Sem seleção, só você. Links do Drive exigem permissão também na origem. Acesso inclui novas versões.</p>${people
+    `<form id="edit"><div class="pair"><label>Tipo${select("type", types, t)}</label><label>Área${select("area", areas, area)}</label></div>${input("title", "Título", x.title)}<div class="pair">${input("project", "Caso ou projeto", x.project) + input("when", "Data e hora local", x.when, "datetime-local")}</div><div id="custom"></div><label>Notas e contexto<textarea name="notes">${esc(x.notes)}</textarea></label>${input("source", "Fonte ou referência", x.source) + input("url", "Link HTTPS", x.url, "url")}<label>Arquivo · até 40 MB ${esc(x.filename)}<input name="upload" type="file"></label><h3>Quem pode consultar?</h3>${me.id === 1 && x.type === "Drive" ? '<label class="flex"><input type="checkbox" name="allowText" ' + (x.allowText ? "checked" : "") + ">Permitir a todos os leitores selecionados consultar também o texto integral extraído, mesmo sem login no Drive.</label>" : ""}<p>Sem seleção, só você. Links do Drive exigem permissão também na origem. Acesso inclui novas versões.</p>${people
       .filter((u) => u.id !== me.id)
       .map(
         (u) =>
@@ -482,6 +735,7 @@ function edit(x = {}) {
         rev: x.rev,
         fields: {},
         shared: d.getAll("shared").map(Number),
+        allowText: d.has("allowText"),
       };
     for (let k of [
       "title",
@@ -514,6 +768,19 @@ function detail(x) {
     `<p>${esc([x.area, x.type, "v" + x.rev, person(x.owner), mine ? (x.shared.length ? "Com " + x.shared.map(person).join(", ") : "Privado") : "Recebido"].join(" · "))}</p><div class="flex wrap">${mine ? btn("edit:" + x.id, "Editar e compartilhar", "share-2", "primary") : ""}${x.type === "Reunião" ? btn("room:" + x.id, "Entrar na sala", "video", "primary") + btn("copy:" + x.id, "Copiar link", "link") : ""}${x.url ? link(x.url, "Abrir fonte") : ""}${x.filename ? link("/api/file/" + x.id, "Baixar arquivo") : ""}${mine && x.rev > 1 ? btn("versions:" + x.id, "Versões", "history") : ""}${btn("pass:" + x.id, "Criar demanda", "send")}</div>${description(x)}${x.geo ? '<div id="map"></div>' : ""}`,
     true,
   );
+  if (
+    x.filename ||
+    (x.type === "Drive" &&
+      /\.pdf$/i.test(x.title) &&
+      (x.owner === me.id || x.allowText))
+  ) {
+    let z = document.createElement("div");
+    z.innerHTML =
+      btn("read:" + x.id + "-1", "Abrir leitor", "book-open", "soft") +
+      btn("brief:" + x.id, "Leitura preliminar", "list-checks", "soft");
+    modal.append(z);
+    paint();
+  }
   if (x.filename) {
     let p = document.createElement("p");
     modal.append(p);
@@ -709,6 +976,26 @@ async function room(x) {
     return p;
   }
   roomSocket.on("connect", () => roomSocket.emit("enter", x.id));
+  const moods = new Map();
+  $("#participants").insertAdjacentHTML(
+    "afterend",
+    reactions(me.face, "react"),
+  );
+  modal
+    .querySelectorAll("[data-a^='react:']")
+    .forEach(
+      (b) =>
+        (b.onclick = () => roomSocket.emit("react", b.dataset.a.split(":")[1])),
+    );
+  roomSocket.on("reaction", (n, k) => {
+    if (!Object.hasOwn(expressions, k)) return;
+    moods.set(n, k);
+    attendance("me", me.name);
+    setTimeout(() => {
+      moods.delete(n);
+      if ($("#participants") && roomSocket.connected) attendance("me", me.name);
+    }, 4500);
+  });
   const present = new Map([["me", me.name]]);
   function attendance(id, n) {
     if (n) present.set(id, n);
@@ -718,7 +1005,11 @@ async function room(x) {
         .map(
           (v) =>
             '<div class="flex">' +
-            av(people.find((p) => p.name === v)?.face || 0, 38) +
+            av(
+              people.find((p) => p.name === v)?.face || 0,
+              48,
+              moods.get(v) || "team",
+            ) +
             esc(v) +
             "</div>",
         )
@@ -833,6 +1124,60 @@ document.addEventListener("click", async (e) => {
   let [a, v] = b.dataset.a.split(":"),
     x = find(v);
   switch (a) {
+    case "mark": {
+      let { id, p } = readingPage;
+      let saved = await api("mark", { id, p, rev: find(id).rev });
+      $("#savePage").classList.toggle("marked", saved);
+      if (!saved && $("#marks")) $("#marks").innerHTML = "";
+      printMarks();
+      break;
+    }
+    case "brief":
+      await brief(v);
+      break;
+    case "read": {
+      let [id, p] = v.split("-").map(Number);
+      await readPage(id, p);
+      break;
+    }
+    case "larger":
+    case "smaller": {
+      let n = parseFloat(getComputedStyle($("#sheet")).fontSize);
+      document.documentElement.style.setProperty(
+        "--reading",
+        Math.max(16, Math.min(34, n + (a === "larger" ? 2 : -2))) + "px",
+      );
+      break;
+    }
+    case "citation":
+      await navigator.clipboard.writeText(citation());
+      toast("Referência copiada");
+      break;
+    case "task": {
+      let item = find(readingPage.id);
+      edit({
+        type: "Demanda",
+        title: "Conferir · " + item.title,
+        project: item.project,
+        source: citation(),
+        area: item.area,
+      });
+      break;
+    }
+    case "mood":
+      show(
+        names[+v],
+        '<div id="portrait">' +
+          av(+v, 170) +
+          "</div>" +
+          reactions(+v, "preview") +
+          "<p>Escolha uma expressão para visualizar. Use as reações dentro de uma reunião.</p>",
+      );
+      $("#portrait").dataset.face = v;
+      break;
+    case "preview":
+      $("#portrait").innerHTML = av(+$("#portrait").dataset.face, 170, v);
+      break;
     case "menu":
       $("aside").classList.toggle("open");
       break;
@@ -911,10 +1256,41 @@ document.addEventListener("click", async (e) => {
       await api("out", {});
       location.reload();
       break;
+    case "factor":
+      show(
+        "Verificação em duas etapas",
+        '<form><label>Confirme sua senha<input type="password" autocomplete="current-password" required></label><button class="primary">Continuar</button></form>',
+      );
+      $("dialog form").onsubmit = async (e) => {
+        e.preventDefault();
+        const { qr } = await api("factor/start", {
+          password: $("dialog input").value,
+        });
+        show(
+          "Aplicativo autenticador",
+          '<p>Escaneie este código no aplicativo autenticador e digite os seis números. O cadastro expira em cinco minutos.</p><img alt="Código para cadastrar o segundo fator" style="max-width:100%" src="' +
+            qr +
+            '"><form><input aria-label="Código" required inputmode="numeric" maxlength="6"><button class="primary">Confirmar</button></form>',
+        );
+        $("dialog form").onsubmit = async (e) => {
+          e.preventDefault();
+          const { recovery } = await api("factor/finish", {
+            otp: $("dialog input").value,
+          });
+          me.factor = true;
+          show(
+            "Guarde seu código de recuperação",
+            "<p>Salve em um gerenciador de senhas. Se perder o aparelho, use este código uma vez com a senha para desativar o segundo fator. Depois, cadastre-o novamente.</p><code>" +
+              esc(recovery) +
+              "</code>",
+          );
+        };
+      };
+      break;
     case "settings":
       show(
         "Preferências",
-        `${av(me.face, 74)}<h3>${esc(me.name)}</h3><p>${esc(me.role)}</p><form><label>Aparência${select("theme", ["Claro", "Escuro"], prefs.theme)}</label>${input("agent", "Nome do assistente", prefs.agent || "Achaí")}<label class="flex"><input type="checkbox" name="learn" ${prefs.learn ? "checked" : ""}>Priorizar títulos com termos do meu histórico</label><button class="primary">Salvar</button></form>${links(["Drive", "Docs", "Agenda"])}${btn("out", "Encerrar todas as minhas sessões", "log-out")}`,
+        `${av(me.face, 74)}<h3>${esc(me.name)}</h3><p>${esc(me.role)}</p><form><label>Aparência${select("theme", ["Claro", "Escuro"], prefs.theme)}</label>${input("agent", "Nome do assistente", prefs.agent || "Achaí")}<label class="flex"><input type="checkbox" name="learn" ${prefs.learn ? "checked" : ""}>Priorizar títulos com termos do meu histórico</label><button class="primary">Salvar</button></form>${links(["Drive", "Docs", "Agenda"])}${me.factor ? "<p>Verificação em duas etapas ativa.</p>" : btn("factor", "Ativar segundo fator", "shield-check", "soft")}${btn("out", "Encerrar todas as minhas sessões", "log-out")}`,
       );
       $("dialog form").onsubmit = async (e) => {
         e.preventDefault();
@@ -942,7 +1318,7 @@ document.addEventListener("click", async (e) => {
     case "agent":
       show(
         prefs.agent || "Achaí",
-        `<div class="flex">${av(me.face, 60)}<p>Posso recuperar materiais e listar suas pendências.</p></div><form>${select("provider", ["Busca local", ...providers])}<div id="model"></div><textarea name="prompt" required placeholder="Ex. demandas ou nome de um processo"></textarea><button class="primary">Consultar</button></form><div id="output"></div>${links(["Manus"])}`,
+        `<div class="flex">${av(me.face, 60)}<p>Pesquise nos documentos e confira possíveis prazos, solicitações e pendências.</p></div><form>${select("provider", ["Busca local", ...providers])}<div id="model"></div><textarea name="prompt" required placeholder="Ex. Qual o prazo para apresentar a matrícula?"></textarea><button class="primary">Consultar</button></form><div id="output"></div>${links(["Manus"])}`,
       );
       $("dialog select").onchange = (e) =>
         ($("#model").innerHTML = e.target.selectedIndex
@@ -962,6 +1338,12 @@ document.addEventListener("click", async (e) => {
           }
         } else {
           let t = norm(d.prompt);
+          if (!/^demandas?$/.test(t.trim())) {
+            o.textContent = "Buscando evidências…";
+            let h = await api("text", { term: d.prompt });
+            hits(o, h, d.prompt, true);
+            return;
+          }
           o.innerHTML = list(
             items
               .filter((x) =>
@@ -982,9 +1364,35 @@ document.addEventListener("click", async (e) => {
   }
 });
 document.addEventListener("keydown", (e) => {
+  if (
+    modal.open &&
+    modal.classList.contains("reader") &&
+    e.target.tagName !== "INPUT" &&
+    ["ArrowRight", "ArrowLeft"].includes(e.key)
+  ) {
+    let btn = $(
+      '#pager [title="' +
+        (e.key === "ArrowRight" ? "Próxima" : "Anterior") +
+        '"]',
+    );
+    if (btn) {
+      e.preventDefault();
+      btn.click();
+    }
+  }
   if (!modal.open && (e.metaKey || e.ctrlKey) && e.key === "k") {
     e.preventDefault();
     go("Busca");
   }
+});
+window.addEventListener("resize", () => {
+  let input = $("#query");
+  if (input)
+    input.placeholder =
+      innerWidth < 680
+        ? "Buscar no Achaí…"
+        : areas.includes(page)
+          ? "Buscar em " + page
+          : "Buscar processos, documentos e pessoas…";
 });
 init();
